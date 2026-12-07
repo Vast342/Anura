@@ -24,11 +24,11 @@
 // threat inputs!
 
 use crate::nets::policy_outs::move_index;
+use crate::types::bitboard::Bitboard;
 use crate::{
     board::Position,
     types::{moves::Move, square::Square},
 };
-use crate::types::bitboard::Bitboard;
 
 const INPUT_SIZE: usize = 768 * 4;
 const HL_SIZE: usize = 1024;

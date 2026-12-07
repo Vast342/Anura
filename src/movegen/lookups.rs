@@ -350,6 +350,7 @@ pub const PAWN_ATTACKS: [[u64; 64]; 2] = [
 // Values here were generated from my c# engine
 // I've double checked them manually, these all are correct
 pub const DIRECTIONAL_OFFSETS: [i8; 8] = [8, -8, 1, -1, 7, -7, 9, -9];
+// todo: convert these all to hex
 pub const SLIDEY_PIECE_RAYS: [[u64; 64]; 8] = [
     [
         72_340_172_838_076_672,

@@ -16,18 +16,28 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+#[rustfmt::skip]
 pub static SQUARE_NAMES: [&str; 65] = [
-    "a1", "b1", "c1", "d1", "e1", "f1", "g1", "h1", "a2", "b2", "c2", "d2", "e2", "f2", "g2", "h2",
-    "a3", "b3", "c3", "d3", "e3", "f3", "g3", "h3", "a4", "b4", "c4", "d4", "e4", "f4", "g4", "h4",
-    "a5", "b5", "c5", "d5", "e5", "f5", "g5", "h5", "a6", "b6", "c6", "d6", "e6", "f6", "g6", "h6",
-    "a7", "b7", "c7", "d7", "e7", "f7", "g7", "h7", "a8", "b8", "c8", "d8", "e8", "f8", "g8", "h8",
+    "a1", "b1", "c1", "d1", "e1", "f1", "g1", "h1", 
+    "a2", "b2", "c2", "d2", "e2", "f2", "g2", "h2",
+    "a3", "b3", "c3", "d3", "e3", "f3", "g3", "h3", 
+    "a4", "b4", "c4", "d4", "e4", "f4", "g4", "h4",
+    "a5", "b5", "c5", "d5", "e5", "f5", "g5", "h5", 
+    "a6", "b6", "c6", "d6", "e6", "f6", "g6", "h6",
+    "a7", "b7", "c7", "d7", "e7", "f7", "g7", "h7", 
+    "a8", "b8", "c8", "d8", "e8", "f8", "g8", "h8",
     "None",
 ];
 
+#[rustfmt::skip]
 pub const ROOK_RIGHT_MASKS: [u8; 64] = [
-    0b1101, 255, 255, 255, 255, 255, 255, 0b1110, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    0b1101, 255, 255, 255, 255, 255, 255, 0b1110, 
+       255, 255, 255, 255, 255, 255, 255, 255, 
+       255, 255, 255, 255, 255, 255, 255, 255, 
+       255, 255, 255, 255, 255, 255, 255, 255, 
+       255, 255, 255, 255, 255, 255, 255, 255, 
+       255, 255, 255, 255, 255, 255, 255, 255, 
+       255, 255, 255, 255, 255, 255, 255, 255,
     0b0111, 255, 255, 255, 255, 255, 255, 0b1011,
 ];
 pub const KING_RIGHT_MASKS: [u8; 2] = [0b0011, 0b1100];
@@ -190,29 +200,30 @@ impl Position {
             let sq = rooks.pop_lsb();
             threats |= get_rook_attacks(Square(sq), occ);
         }
-        
+
         let mut bishops = attacking_pieces & (self.pieces[Types::Bishop as usize] | queens);
         while bishops != Bitboard::EMPTY {
             let sq = bishops.pop_lsb();
             threats |= get_bishop_attacks(Square(sq), occ);
         }
-        
+
         let mut knights = attacking_pieces & self.pieces[Types::Knight as usize];
         while knights != Bitboard::EMPTY {
             let sq = knights.pop_lsb();
             threats |= get_knight_attacks(Square(sq));
         }
-        
+
         let mut kings = attacking_pieces & self.pieces[Types::King as usize];
         while kings != Bitboard::EMPTY {
             let sq = kings.pop_lsb();
             threats |= get_king_attacks(Square(sq));
         }
-        
+
         let pawns = attacking_pieces & self.pieces[Types::Pawn as usize];
-        let (left, right) = get_pawn_attacks_setwise(pawns, !Bitboard::EMPTY, ctm, Bitboard(0), Bitboard(0));
+        let (left, right) =
+            get_pawn_attacks_setwise(pawns, !Bitboard::EMPTY, ctm, Bitboard(0), Bitboard(0));
         threats |= left | right;
-        
+
         threats
     }
 }
