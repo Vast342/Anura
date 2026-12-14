@@ -21,7 +21,6 @@ use super::{
 };
 #[cfg(feature = "datagen")]
 use crate::datagen::NODE_LIMIT;
-use crate::nets::value::ValueNetworkState;
 use crate::{
     board::{Board, Position},
     mcts::time::Limiters,
@@ -30,6 +29,7 @@ use crate::{
     types::{moves::Move, MoveList},
     uci::UciOptions,
 };
+use crate::{mcts::history::ButterflyHistTable, nets::value::ValueNetworkState};
 use std::time::Instant;
 
 const MATE_SCORE: i32 = 32000;
@@ -53,6 +53,7 @@ pub struct Engine {
     start: Instant,
     policy: PolicyAccumulator,
     value: ValueNetworkState,
+    history: ButterflyHistTable,
 }
 
 impl Engine {
@@ -66,6 +67,7 @@ impl Engine {
             start: Instant::now(),
             policy: PolicyAccumulator::default(),
             value: ValueNetworkState::default(),
+            history: ButterflyHistTable::default(),
         }
     }
     fn select(&mut self, current: usize, tunables: &Tunables, root: bool) -> usize {
@@ -149,7 +151,9 @@ impl Engine {
         let mut policy_sum: f32 = 0.0;
         let mut sum_of_squares: f32 = 0.0;
         for i in 0..moves.len() {
-            let unscaled = self.board.get_policy(moves[i], &mut self.policy);
+            let unscaled = self.board.get_policy(moves[i], &mut self.policy)
+                + (self.history.load(self.board.ctm, moves[i]) as f32
+                    / tunables.butterfly_policy_divisor());
             policy[i] = (unscaled
                 / (tunables.default_pst() + tunables.root_pst_bonus() * root as i32 as f32))
                 .exp();
@@ -198,10 +202,14 @@ impl Engine {
 
             let next_index = self.select(current_node, tunables, root);
 
+            let old_ctm = self.board.ctm;
             self.board.make_move(self.tree[next_index].mov);
             self.depth += 1;
 
-            self.mcts(next_index, false, tunables)?
+            let score = self.mcts(next_index, false, tunables)?;
+            self.history
+                .update(old_ctm, self.tree[next_index].mov, score);
+            score
         };
 
         score = 1.0 - score;
@@ -573,6 +581,7 @@ impl Engine {
     }
     pub fn new_game(&mut self) {
         self.tree.reset();
+        self.history.clear();
     }
 }
 

@@ -87,6 +87,7 @@ macro_rules! make_tunables {
     };
 }
 
+// todo: make this not separate
 #[cfg(feature = "datagen")]
 make_tunables! {
     default_cpuct = 0.549, 0.0, 10.0, 0.05, 0.002;
@@ -99,6 +100,7 @@ make_tunables! {
     time_divisor = 23.000, 1.0, 50.0, 2.25, 0.002;
     inc_divisor = 1.200, 1.0, 5.0, 0.225, 0.002;
     cpuct_visits_scale = 39.127, 1.0, 512.0, 3.2, 0.002;
+    butterfly_policy_divisor = 16384.0, 1.0, 32768.0, 3072.0, 0.002;
 }
 
 #[cfg(not(feature = "datagen"))]
@@ -113,4 +115,5 @@ make_tunables! {
     time_divisor = 23.000, 1.0, 50.0, 2.25, 0.002;
     inc_divisor = 1.200, 1.0, 5.0, 0.225, 0.002;
     cpuct_visits_scale = 39.127, 1.0, 512.0, 3.2, 0.002;
+    butterfly_policy_divisor = 16384.0, 1.0, 32768.0, 3072.0, 0.002;
 }
