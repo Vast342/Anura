@@ -209,7 +209,7 @@ impl Engine {
 
             let score = self.mcts(next_index, false, tunables)?;
             self.history
-                .update(old_ctm, mov, 1.0 - score);
+                .update(old_ctm, mov, score);
             score
         };
 
