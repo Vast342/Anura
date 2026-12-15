@@ -41,7 +41,7 @@ pub fn to_cp(score: f32) -> i32 {
     } else if score == 0.0 {
         -MATE_SCORE
     } else {
-        (-(EVAL_SCALE as f32) * (1.0 / score - 1.0).ln()) as i32
+        (-(EVAL_SCALE as f32) * libm::logf(1.0 / score - 1.0)).round() as i32
     }
 }
 

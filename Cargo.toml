@@ -17,6 +17,7 @@ codegen-units = 1
 arrayvec = "0.7.6"
 rand = { version = "0.9.5", optional = true }
 montyformat = { git = 'https://github.com/Vast342/montyformat.git', tag = "v0.7.0", optional = true }
+libm = "0.2.16"
 
 [features]
 datagen = ["rand", "montyformat"]
