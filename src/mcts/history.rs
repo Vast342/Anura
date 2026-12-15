@@ -22,7 +22,7 @@ use crate::{mcts::search::to_cp, types::moves::Move};
 
 // History Gravity
 const fn scale_bonus(curr_score: i16, bonus: i16, limit: i16) -> i16 {
-    bonus - ((curr_score as i32 * bonus.abs() as i32) / limit as i32) as i16
+    bonus - (curr_score as i32 * bonus.abs() as i32 / limit as i32) as i16
 }
 
 pub struct ButterflyHistTable {

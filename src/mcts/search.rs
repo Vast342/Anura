@@ -80,7 +80,7 @@ impl Engine {
         let e_scale = {
             let mut scale = (node.visits as f32).sqrt();
             scale *= (tunables.gini_base()
-                - tunables.gini_log_mult() * (node.gini_impurity + 0.001).ln())
+                - tunables.gini_log_mult() * libm::logf(node.gini_impurity + 0.001))
             .min(tunables.gini_min());
             scale
         };
@@ -91,7 +91,7 @@ impl Engine {
             tunables.default_cpuct()
         };
         let vis_scale = tunables.cpuct_visits_scale() * 128.0;
-        cpuct *= 1.0 + ((node.visits as f32 + vis_scale) / vis_scale).ln();
+        cpuct *= 1.0 + libm::logf((node.visits as f32 + vis_scale) / vis_scale);
 
         let e = cpuct * e_scale;
 
@@ -203,12 +203,13 @@ impl Engine {
             let next_index = self.select(current_node, tunables, root);
 
             let old_ctm = self.board.ctm;
-            self.board.make_move(self.tree[next_index].mov);
+            let mov = self.tree[next_index].mov;
+            self.board.make_move(mov);
             self.depth += 1;
 
             let score = self.mcts(next_index, false, tunables)?;
             self.history
-                .update(old_ctm, self.tree[next_index].mov, score);
+                .update(old_ctm, mov, 1.0 - score);
             score
         };
 
