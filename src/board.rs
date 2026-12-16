@@ -67,6 +67,7 @@ pub struct Position {
     pieces: [Bitboard; 6],
     pub king_sqs: [Square; 2],
     hash: u64,
+    pub pawn_hash: u64,
     pub ep_index: Square,
     pub hm_clock: u8,
     pub castling: u8,
@@ -96,6 +97,7 @@ impl Position {
             diago_pin_mask: Bitboard::EMPTY,
             ortho_pin_mask: Bitboard::EMPTY,
             hash: 0,
+            pawn_hash: 0,
         }
     }
 
@@ -104,6 +106,9 @@ impl Position {
         self.colors[piece.color() as usize] ^= bitboard_square;
         self.pieces[piece.piece() as usize] ^= bitboard_square;
         self.hash ^= zobrist_psq(piece, sq);
+        if piece.piece() == Types::Pawn as u8 {
+            self.pawn_hash ^= zobrist_psq(piece, sq);
+        }
     }
 
     pub fn remove_piece(&mut self, sq: Square, piece: Piece) {
@@ -111,6 +116,9 @@ impl Position {
         self.colors[piece.color() as usize] ^= bitboard_square;
         self.pieces[piece.piece() as usize] ^= bitboard_square;
         self.hash ^= zobrist_psq(piece, sq);
+        if piece.piece() == Types::Pawn as u8 {
+            self.pawn_hash ^= zobrist_psq(piece, sq);
+        }
     }
 
     pub fn move_piece(&mut self, from: Square, piece: Piece, to: Square, victim: Piece) {
