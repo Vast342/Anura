@@ -190,7 +190,7 @@ impl Engine {
             if current_node_ref.child_count == 0 {
                 self.expand(current_node, root, tunables)?;
                 if self.tree[current_node].result.is_terminal() {
-                    return Some(self.simulate(current_node));
+                    return Some(1.0 - self.simulate(current_node));
                 }
             }
 
