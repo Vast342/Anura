@@ -99,10 +99,11 @@ impl Engine {
         let mut best_child_uct = f32::NEG_INFINITY;
         for child_idx in node.children_range() {
             let child = self.tree[child_idx];
-            let average_score = if child.visits == 0 {
-                1.0 - parent_q
-            } else {
-                child.average_score()
+            let average_score = match child.result {
+                GameResult::Win => continue,
+                GameResult::Draw => 0.5,
+                _ if child.visits == 0 => 1.0 - parent_q,
+                _ => child.average_score(),
             };
             let p = child.policy;
             let uct = average_score + e * p / (1 + child.visits) as f32;
@@ -182,94 +183,140 @@ impl Engine {
     }
 
     fn mcts(&mut self, current_node: usize, root: bool, tunables: &Tunables) -> Option<f32> {
-        let current_node_ref = &self.tree[current_node];
+        let node = self.tree[current_node];
 
-        let mut score = if current_node_ref.result.is_terminal() || current_node_ref.visits == 0 {
+        let mut score = if node.result.is_terminal() || node.visits == 0 {
             self.simulate(current_node)
         } else {
-            if current_node_ref.child_count == 0 {
+            if node.child_count == 0 {
                 self.expand(current_node, root, tunables)?;
-                if self.tree[current_node].result.is_terminal() {
-                    return Some(self.simulate(current_node));
-                }
             }
 
-            self.tree.copy_children(current_node)?;
+            if self.tree[current_node].result.is_terminal() {
+                // this may be a fractional elo bugfix? used to directly return it instead of letting it be negated
+                self.simulate(current_node)
+            } else {
+                self.tree.copy_children(current_node)?;
+                let next_index = self.select(current_node, tunables, root);
 
-            let next_index = self.select(current_node, tunables, root);
+                self.board.make_move(self.tree[next_index].mov);
+                self.depth += 1;
 
-            self.board.make_move(self.tree[next_index].mov);
-            self.depth += 1;
+                let s = self.mcts(next_index, false, tunables)?;
 
-            self.mcts(next_index, false, tunables)?
+                if self.tree[next_index].result.is_terminal() {
+                    self.update_result(current_node);
+                }
+                s
+            }
         };
 
         score = 1.0 - score;
 
-        let current_node_ref_mut = &mut self.tree[current_node];
-        current_node_ref_mut.visits += 1;
-        current_node_ref_mut.total_score += score;
+        let n = &mut self.tree[current_node];
+        n.visits += 1;
+        n.total_score += score;
 
         Some(score)
     }
 
-    fn get_best_move(&mut self, root_node: usize) -> (usize, f32) {
-        let root = self.tree[root_node];
+    fn update_result(&mut self, node_idx: usize) {
+        let node = self.tree[node_idx];
+        debug_assert!(node.child_count > 0);
 
-        let mut best = None;
-        let mut best_score = f32::NEG_INFINITY;
+        let mut shortest_win: Option<u16> = None;
+        let mut longest_loss: u16 = 0;
+        let mut all_win = true;
+        let mut all_solved = true;
 
-        for node_idx in root.children_range() {
-            let node = self.tree[node_idx];
-            let score = node.average_score();
-
-            if score > best_score {
-                best = Some(node_idx);
-                best_score = score;
+        for ci in node.children_range() {
+            let c = self.tree[ci];
+            match c.result {
+                GameResult::Loss => {
+                    shortest_win = Some(shortest_win.map_or(c.plies, |p| p.min(c.plies)));
+                    all_win = false;
+                }
+                GameResult::Win => longest_loss = longest_loss.max(c.plies),
+                GameResult::Draw => all_win = false,
+                GameResult::Ongoing => {
+                    all_win = false;
+                    all_solved = false;
+                }
             }
         }
 
-        (best.expect("nothing"), best_score)
+        let n = &mut self.tree[node_idx];
+        if let Some(p) = shortest_win {
+            n.result = GameResult::Win;
+            n.plies = p.saturating_add(1);
+        } else if all_win {
+            n.result = GameResult::Loss;
+            n.plies = longest_loss.saturating_add(1);
+        } else if all_solved {
+            n.result = GameResult::Draw;
+            n.plies = 0;
+        }
+    }
+
+    fn rank(&self, idx: usize) -> (i8, f32, f32) {
+        // (tier, tiebreak, score for mover)
+        let n = self.tree[idx];
+        match n.result {
+            GameResult::Loss => (2, -(n.plies as f32), 1.0), // child loses = we win
+            GameResult::Win => (0, n.plies as f32, 0.0),
+            GameResult::Draw => (1, 0.5, 0.5),
+            _ => {
+                let s = n.average_score();
+                (1, s, s)
+            }
+        }
+    }
+
+    fn is_better(a: (i8, f32, f32), b: (i8, f32, f32)) -> bool {
+        a.0 > b.0 || (a.0 == b.0 && a.1 > b.1)
+    }
+
+    fn get_best_move(&mut self, root_node: usize) -> (usize, f32) {
+        let root = self.tree[root_node];
+        let mut best: Option<(usize, (i8, f32, f32))> = None;
+        for idx in root.children_range() {
+            let r = self.rank(idx);
+            if best.map_or(true, |(_, b)| Self::is_better(r, b)) {
+                best = Some((idx, r));
+            }
+        }
+        let (idx, r) = best.expect("nothing");
+        (idx, r.2)
     }
 
     pub fn get_pv(&mut self, root_node: usize) -> (Vec<Move>, f32, bool) {
         let mut pv = vec![];
-        let mut ends_in_mate = false;
         let mut root_score = 0.0;
         let mut node_idx = root_node;
         loop {
             let node = self.tree[node_idx];
-            if node.result.is_terminal() || node.child_count == 0 {
-                if node.result == GameResult::Loss || node.result == GameResult::Win {
-                    ends_in_mate = true;
-                }
+            if node.child_count == 0 {
                 break;
             }
-            let mut has_valid_child = false;
-            let mut best_child_idx = 0;
-            let mut best_child_score = f32::NEG_INFINITY;
-            for child_idx in node.children_range() {
-                let child = self.tree[child_idx];
-                if child.visits == 0 {
+            let mut best: Option<(usize, (i8, f32, f32))> = None;
+            for ci in node.children_range() {
+                if self.tree[ci].visits == 0 {
                     continue;
                 }
-                has_valid_child = true;
-                if child.average_score() > best_child_score {
-                    best_child_idx = child_idx;
-                    best_child_score = child.average_score();
+                let r = self.rank(ci);
+                if best.map_or(true, |(_, b)| Self::is_better(r, b)) {
+                    best = Some((ci, r));
                 }
             }
-
-            if !has_valid_child {
-                break;
-            }
-            pv.push(self.tree[best_child_idx].mov);
+            let Some((idx, r)) = best else { break };
+            pv.push(self.tree[idx].mov);
             if node_idx == root_node {
-                root_score = best_child_score;
+                root_score = r.2;
             }
-            node_idx = best_child_idx;
+            node_idx = idx;
         }
-
+        let root = self.tree[root_node];
+        let ends_in_mate = matches!(root.result, GameResult::Win | GameResult::Loss);
         (pv, root_score, ends_in_mate)
     }
 
@@ -374,6 +421,11 @@ impl Engine {
 
             if result.is_none() {
                 self.tree.switch_halves();
+            }
+
+            #[cfg(not(feature = "datagen"))]
+            if self.tree[self.tree.root_node()].result.is_terminal() {
+                break;
             }
 
             #[cfg(feature = "datagen")]
@@ -558,7 +610,13 @@ impl Engine {
             self.tree.hashfull()
         );
         if ends_in_mate {
-            print!("score mate {} ", pv.len() / 2);
+            let r = self.tree[root_node];
+            let m = if r.result == GameResult::Win {
+                (r.plies as i32 + 1) / 2
+            } else {
+                -(r.plies as i32 / 2)
+            };
+            print!("score mate {m} ");
         } else {
             print!("score cp {} ", to_cp(score));
         }
