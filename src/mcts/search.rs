@@ -340,7 +340,6 @@ impl Engine {
         loop {
             self.board.states.truncate(root_len);
             self.board.ctm = root_ctm;
-            self.board.load_state(root_state, root_ctm);
             self.board.ply = root_ply;
             self.depth = 1;
 
