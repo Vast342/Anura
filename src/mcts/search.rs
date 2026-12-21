@@ -341,7 +341,7 @@ impl Engine {
         let mut curr_visit_distribution;
 
         loop {
-            self.board.load_state(root_state, root_ctm);
+            self.board.load_state(root_state, root_ctm, board.get_hashes());
             self.board.ply = root_ply;
             self.depth = 1;
 
@@ -424,7 +424,7 @@ impl Engine {
         let (index, _best_score) = self.get_best_move(self.tree.root_node());
         let best_move = self.tree[index].mov;
 
-        self.board.load_state(root_state, root_ctm);
+        self.board.load_state(root_state, root_ctm, board.get_hashes());
 
         #[cfg(feature = "datagen")]
         {

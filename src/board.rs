@@ -231,6 +231,7 @@ impl Position {
 #[derive(Debug, Clone)]
 pub struct Board {
     pub states: Vec<Position>,
+    pub hashes: Vec<u64>,
     pub ctm: u8,
     pub ply: i16,
     // phase: i8
@@ -242,14 +243,17 @@ impl Default for Board {
             states: vec![Position::empty(); 256],
             ctm: 0,
             ply: 0,
+            hashes: vec![0, 256],
         }
     }
 }
 
 impl Board {
-    pub fn load_state(&mut self, position: &Position, ctm: u8) {
+    pub fn load_state(&mut self, position: &Position, ctm: u8, hashes: &Vec<u64>) {
         self.states.clear();
         self.states.push(*position);
+        self.hashes = hashes.clone();
+        self.hashes.push(position.hash);
         self.ctm = ctm;
     }
 
@@ -445,6 +449,7 @@ impl Board {
         }
 
         self.states.push(state);
+        self.hashes.push(state.hash);
         self.update_pins_and_checkers();
     }
 
@@ -727,6 +732,7 @@ impl Board {
 
     pub fn make_move(&mut self, mov: Move) {
         self.states.push(*self.current_state());
+        self.hashes.push(self.current_state().hash);
         // not using self.current_state_mut() because of borrowing shenanigans
         let state = self.states.last_mut().expect("no position");
 
@@ -829,6 +835,7 @@ impl Board {
 
     pub fn undo_move(&mut self) {
         self.states.pop();
+        self.hashes.pop();
         self.ply -= 1;
         self.ctm = 1 - self.ctm;
     }
@@ -1068,19 +1075,23 @@ impl Board {
             return true;
         }
 
-        for other_state in self
-            .states
+        for other_hash in self
+            .hashes
             .iter()
             .rev()
             .take(state.hm_clock as usize + 1)
             .skip(2)
             .step_by(2)
         {
-            if other_state.hash == state.hash {
+            if *other_hash == state.hash {
                 return true;
             }
         }
 
         false
+    }
+
+    pub fn get_hashes(&self) -> &Vec<u64> {
+        &self.hashes
     }
 }
