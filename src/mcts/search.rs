@@ -121,11 +121,6 @@ impl Engine {
         let half_size = self.tree.half_size;
         let node = &mut self.tree[node_idx];
 
-        if self.board.is_drawn() {
-            node.result = GameResult::Draw;
-            return Some(());
-        }
-
         let mut moves = MoveList::new();
         self.board.get_moves(&mut moves);
 
@@ -182,26 +177,25 @@ impl Engine {
     }
 
     fn mcts(&mut self, current_node: usize, root: bool, tunables: &Tunables) -> Option<f32> {
-        let current_node_ref = &self.tree[current_node];
+        let node = &self.tree[current_node];
 
-        let mut score = if current_node_ref.result.is_terminal() || current_node_ref.visits == 0 {
+        let mut score = if !root && self.board.is_drawn(self.depth as usize - 1) {
+            0.5
+        } else if node.result.is_terminal() || node.visits == 0 {
             self.simulate(current_node)
         } else {
-            if current_node_ref.child_count == 0 {
+            if node.child_count == 0 {
                 self.expand(current_node, root, tunables)?;
-                if self.tree[current_node].result.is_terminal() {
-                    return Some(self.simulate(current_node));
-                }
             }
-
-            self.tree.copy_children(current_node)?;
-
-            let next_index = self.select(current_node, tunables, root);
-
-            self.board.make_move(self.tree[next_index].mov);
-            self.depth += 1;
-
-            self.mcts(next_index, false, tunables)?
+            if self.tree[current_node].result.is_terminal() {
+                self.simulate(current_node)
+            } else {
+                self.tree.copy_children(current_node)?;
+                let next_index = self.select(current_node, tunables, root);
+                self.board.make_move(self.tree[next_index].mov);
+                self.depth += 1;
+                self.mcts(next_index, false, tunables)?
+            }
         };
 
         score = 1.0 - score;
@@ -340,8 +334,12 @@ impl Engine {
         #[cfg(feature = "datagen")]
         let mut curr_visit_distribution;
 
+        self.board = board.clone();
+        let root_len = self.board.states.len();
+
         loop {
-            self.board.load_state(root_state, root_ctm);
+            self.board.states.truncate(root_len);
+            self.board.ctm = root_ctm;
             self.board.ply = root_ply;
             self.depth = 1;
 
@@ -455,8 +453,12 @@ impl Engine {
         let mut prev_visit_distribution = vec![];
         let mut curr_visit_distribution;
 
+        self.board = board.clone();
+        let root_len = self.board.states.len();
+
         loop {
-            self.board.load_state(root_state, root_ctm);
+            self.board.states.truncate(root_len);
+            self.board.ctm = root_ctm;
             self.board.ply = root_ply;
             self.depth = 1;
 

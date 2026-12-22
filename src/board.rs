@@ -1061,26 +1061,30 @@ impl Board {
         }
     }
 
-    pub fn is_drawn(&self) -> bool {
+    /// `search_ply` is the number of moves made since the root.
+    pub fn is_drawn(&self, search_ply: usize) -> bool {
         let state = self.current_state();
-
         if state.hm_clock >= 100 {
             return true;
         }
 
-        for other_state in self
+        let mut seen_before = false;
+        for (plies_back, other) in self
             .states
             .iter()
             .rev()
+            .enumerate()
             .take(state.hm_clock as usize + 1)
-            .skip(2)
+            .skip(4)
             .step_by(2)
         {
-            if other_state.hash == state.hash {
-                return true;
+            if other.hash == state.hash && other.castling == state.castling {
+                if plies_back < search_ply || seen_before {
+                    return true;
+                }
+                seen_before = true;
             }
         }
-
         false
     }
 }
