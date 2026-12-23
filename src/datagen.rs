@@ -171,7 +171,7 @@ fn run_game(
 
     // the rest of the moves
     for _ in 0..1000 {
-        if board.is_drawn() {
+        if board.is_drawn(0) {
             datapoints.push(game);
             return (1, game_nodes, game_searches);
         }
@@ -201,7 +201,7 @@ fn run_game(
         game_searches += 1;
 
         board.make_move(mov);
-        if board.is_drawn() {
+        if board.is_drawn(0) {
             datapoints.push(game);
             return (1, game_nodes, game_searches);
         }
