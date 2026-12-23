@@ -65,6 +65,7 @@ pub struct UciOptions {
     pub thread_count: u64,
     pub move_overhead: u128,
     pub minimal: bool,
+    pub dfrc: bool,
 }
 
 impl UciOptions {
@@ -75,6 +76,7 @@ impl UciOptions {
             thread_count: 1,
             move_overhead: 10,
             minimal: false,
+            dfrc: false,
         }
     }
 }
@@ -205,6 +207,11 @@ impl Manager {
             }
             "Minimal" => {
                 self.options.minimal = command_sections[4]
+                    .parse::<bool>()
+                    .expect("not a parsable bool");
+            }
+            "UCI_Chess960" => {
+                self.options.dfrc = command_sections[4]
                     .parse::<bool>()
                     .expect("not a parsable bool");
             }
@@ -502,6 +509,7 @@ impl Manager {
         println!("option name Threads type spin default 1 min 1 max 1");
         println!("option name MoveOverhead type spin default 10 min 1 max 1048576");
         println!("option name MoreInfo type check default false");
+        println!("option name UCI_Chess960 type check default false");
         #[cfg(feature = "tunable")]
         self.tunables.print_options();
         println!("uciok");
