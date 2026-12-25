@@ -141,6 +141,7 @@ impl Engine {
         }
 
         // get initial policy values
+        // todo: mini net separate temperature tunables
         self.board.mini_policy_load(&mut self.mini_policy);
         let mut policy: Vec<f32> = vec![0.0; moves.len()];
         let mut policy_sum: f32 = 0.0;
@@ -161,6 +162,7 @@ impl Engine {
         node.first_child = next;
         node.child_count = moves.len() as u8;
         node.gini_impurity = (1.0 - sum_of_squares).clamp(0.0, 1.0);
+        node.state.set_flag(false);
 
         for i in 0..moves.len() {
             let node2 = Node::new(moves[i], policy[i]);
@@ -212,7 +214,8 @@ impl Engine {
     }
 
     fn mcts(&mut self, current_node: usize, root: bool, tunables: &Tunables) -> Option<f32> {
-        if self.tree[current_node].visits > tunables.visits_before_relabel() as u32
+        if (root || self.tree[current_node].visits > tunables.visits_before_relabel() as u32)
+            && self.tree[current_node].child_count != 0
             && !self.tree[current_node].state.is_relabeled()
         {
             self.relabel(current_node, root, tunables);
@@ -365,6 +368,7 @@ impl Engine {
             let found = self.find(root, root_state, 2);
             if found != (1 << 31) - 1 && self.tree[found].child_count != 0 {
                 self.tree[root] = self.tree[found];
+                self.tree[root].state.set_flag(false);
             } else {
                 self.tree.reset();
                 self.tree.push(Node::new(Move::NULL_MOVE, 0.0));
