@@ -378,5 +378,5 @@ pub fn gen_fens(args: Vec<String>) {
     }
 }
 
-// idk
-pub const MIN_KLD: f64 = 0.00000025;
+// 0.00000100 = ~1100 nodes, 0.00000050 = ~1500, 0.00000025 = ~2000
+pub const MIN_KLD: f64 = 0.00000200;
