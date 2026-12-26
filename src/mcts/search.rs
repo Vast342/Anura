@@ -25,7 +25,7 @@ use crate::nets::value::ValueNetworkState;
 use crate::{
     board::{Board, Position},
     mcts::time::Limiters,
-    nets::policy::PolicyAccumulator,
+    nets::{mini_policy::MiniPolicyAccumulator, policy::PolicyAccumulator},
     tunable::Tunables,
     types::{moves::Move, MoveList},
     uci::UciOptions,
@@ -52,6 +52,7 @@ pub struct Engine {
     pub nodes: u128,
     start: Instant,
     policy: PolicyAccumulator,
+    mini_policy: MiniPolicyAccumulator,
     value: ValueNetworkState,
 }
 
@@ -65,6 +66,7 @@ impl Engine {
             nodes: 0,
             start: Instant::now(),
             policy: PolicyAccumulator::default(),
+            mini_policy: MiniPolicyAccumulator::default(),
             value: ValueNetworkState::default(),
         }
     }
@@ -126,11 +128,11 @@ impl Engine {
 
         // checkmate or stalemate
         if moves.is_empty() {
-            node.result = if self.board.in_check() {
+            node.state.set_result(if self.board.in_check() {
                 GameResult::Loss
             } else {
                 GameResult::Draw
-            };
+            });
             return Some(());
         }
 
@@ -139,12 +141,13 @@ impl Engine {
         }
 
         // get initial policy values
-        self.board.policy_load(&mut self.policy);
+        // todo: mini net separate temperature tunables
+        self.board.mini_policy_load(&mut self.mini_policy);
         let mut policy: Vec<f32> = vec![0.0; moves.len()];
         let mut policy_sum: f32 = 0.0;
         let mut sum_of_squares: f32 = 0.0;
         for i in 0..moves.len() {
-            let unscaled = self.board.get_policy(moves[i], &mut self.policy);
+            let unscaled = self.board.get_mini_policy(moves[i], &mut self.mini_policy);
             policy[i] = (unscaled
                 / (tunables.default_pst() + tunables.root_pst_bonus() * root as i32 as f32))
                 .exp();
@@ -159,6 +162,7 @@ impl Engine {
         node.first_child = next;
         node.child_count = moves.len() as u8;
         node.gini_impurity = (1.0 - sum_of_squares).clamp(0.0, 1.0);
+        node.state.set_flag(false);
 
         for i in 0..moves.len() {
             let node2 = Node::new(moves[i], policy[i]);
@@ -168,26 +172,66 @@ impl Engine {
         Some(())
     }
 
+    fn relabel(&mut self, node_idx: usize, root: bool, tunables: &Tunables) {
+        let moves: MoveList = self.tree[node_idx]
+            .children_range()
+            .map(|child_idx| self.tree[child_idx].mov)
+            .collect();
+
+        // get full policy values
+        self.board.policy_load(&mut self.policy);
+        let mut policy: Vec<f32> = vec![0.0; moves.len()];
+        let mut policy_sum: f32 = 0.0;
+        let mut sum_of_squares: f32 = 0.0;
+        for i in 0..moves.len() {
+            let unscaled = self.board.get_policy(moves[i], &mut self.policy);
+            policy[i] = (unscaled
+                / (tunables.default_pst() + tunables.root_pst_bonus() * root as i32 as f32))
+                .exp();
+            policy_sum += policy[i];
+        }
+        // normalize
+        for item in policy.iter_mut() {
+            *item /= policy_sum;
+            sum_of_squares += *item * *item;
+        }
+
+        // write the new priors back (same order as `moves`)
+        let node = self.tree[node_idx];
+        for (child_idx, p) in node.children_range().zip(policy) {
+            self.tree[child_idx].policy = p;
+        }
+
+        self.tree[node_idx].gini_impurity = (1.0 - sum_of_squares).clamp(0.0, 1.0);
+    }
+
     // not an actual simulation, but for nomenclature consistent with normal mcts, i decided to call it that.
     fn simulate(&mut self, node_idx: usize) -> f32 {
         let node = self.tree[node_idx];
-        node.result.score().unwrap_or_else(|| {
+        node.state.result().score().unwrap_or_else(|| {
             1.0 / (1.0 + (-self.board.evaluate(&mut self.value) as f32 / EVAL_SCALE as f32).exp())
         })
     }
 
     fn mcts(&mut self, current_node: usize, root: bool, tunables: &Tunables) -> Option<f32> {
+        if (root || self.tree[current_node].visits > tunables.visits_before_relabel() as u32)
+            && self.tree[current_node].child_count != 0
+            && !self.tree[current_node].state.is_relabeled()
+        {
+            self.relabel(current_node, root, tunables);
+            self.tree[current_node].state.set_flag(true);
+        }
         let node = &self.tree[current_node];
 
         let mut score = if !root && self.board.is_drawn(self.depth as usize - 1) {
             0.5
-        } else if node.result.is_terminal() || node.visits == 0 {
+        } else if node.state.result().is_terminal() || node.visits == 0 {
             self.simulate(current_node)
         } else {
             if node.child_count == 0 {
                 self.expand(current_node, root, tunables)?;
             }
-            if self.tree[current_node].result.is_terminal() {
+            if self.tree[current_node].state.result().is_terminal() {
                 self.simulate(current_node)
             } else {
                 self.tree.copy_children(current_node)?;
@@ -233,8 +277,9 @@ impl Engine {
         let mut node_idx = root_node;
         loop {
             let node = self.tree[node_idx];
-            if node.result.is_terminal() || node.child_count == 0 {
-                if node.result == GameResult::Loss || node.result == GameResult::Win {
+            if node.state.result().is_terminal() || node.child_count == 0 {
+                if node.state.result() == GameResult::Loss || node.state.result() == GameResult::Win
+                {
                     ends_in_mate = true;
                 }
                 break;
@@ -323,6 +368,7 @@ impl Engine {
             let found = self.find(root, root_state, 2);
             if found != (1 << 31) - 1 && self.tree[found].child_count != 0 {
                 self.tree[root] = self.tree[found];
+                self.tree[root].state.set_flag(false);
             } else {
                 self.tree.reset();
                 self.tree.push(Node::new(Move::NULL_MOVE, 0.0));
