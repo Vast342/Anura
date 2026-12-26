@@ -41,6 +41,39 @@ impl GameResult {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeState(u8);
+
+impl NodeState {
+    const RESULT_MASK: u8 = 0b011;
+    const FLAG_MASK: u8 = 0b100;
+
+    pub const fn new(result: GameResult, flag: bool) -> Self {
+        Self(result as u8 | (flag as u8) << 2)
+    }
+
+    pub const fn result(self) -> GameResult {
+        match self.0 & Self::RESULT_MASK {
+            0 => GameResult::Win,
+            1 => GameResult::Draw,
+            2 => GameResult::Loss,
+            _ => GameResult::Ongoing,
+        }
+    }
+
+    pub const fn is_relabeled(self) -> bool {
+        self.0 & Self::FLAG_MASK != 0
+    }
+
+    pub fn set_result(&mut self, result: GameResult) {
+        self.0 = (self.0 & !Self::RESULT_MASK) | result as u8;
+    }
+
+    pub fn set_flag(&mut self, flag: bool) {
+        self.0 = (self.0 & !Self::FLAG_MASK) | ((flag as u8) << 2);
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Node {
     pub mov: Move,
@@ -48,7 +81,7 @@ pub struct Node {
     pub child_count: u8,
     pub visits: u32,
     pub total_score: f32,
-    pub result: GameResult,
+    pub state: NodeState,
     pub policy: f32,
     pub gini_impurity: f32,
 }
@@ -60,7 +93,7 @@ impl Node {
             child_count: 0,
             visits: 0,
             total_score: 0.0,
-            result: GameResult::Ongoing,
+            state: NodeState::new(GameResult::Ongoing, false),
             policy,
             gini_impurity: 0.0,
         }

@@ -22,6 +22,10 @@ fn main() {
         Ok(name) => name.trim().to_string(),
         Err(e) => panic!("Error reading policy.txt: {e}"),
     };
+    let mini_policy_network_name = match fs::read_to_string("mini_policy.txt") {
+        Ok(name) => name.trim().to_string(),
+        Err(e) => panic!("Error reading policy.txt: {e}"),
+    };
 
     if value_network_name.is_empty() {
         panic!("value.txt contains no network name");
@@ -29,21 +33,29 @@ fn main() {
     if policy_network_name.is_empty() {
         panic!("policy.txt contains no network name");
     }
+    if mini_policy_network_name.is_empty() {
+        panic!("mini_policy.txt contains no network name");
+    }
 
     let value_path = PathBuf::from("src/nets/avn.vn".to_string());
     let policy_path = PathBuf::from("src/nets/apn.pn".to_string());
+    let mini_policy_path = PathBuf::from("src/nets/amp.pn".to_string());
 
     // Print full paths for debugging
     println!("Value network path: {}", value_path.display());
     println!("Policy network path: {}", policy_path.display());
+    println!("Mini policy network path: {}", mini_policy_path.display());
 
     download_network_if_not_exists(&value_network_name, &value_path, ".vn");
     download_network_if_not_exists(&policy_network_name, &policy_path, ".pn");
+    download_network_if_not_exists(&mini_policy_network_name, &mini_policy_path, ".pn");
 
     println!("cargo:rerun-if-changed=value.txt");
     println!("cargo:rerun-if-changed=policy.txt");
+    println!("cargo:rerun-if-changed=mini_policy.txt");
     println!("cargo:rerun-if-changed={}", value_path.display());
     println!("cargo:rerun-if-changed={}", policy_path.display());
+    println!("cargo:rerun-if-changed={}", mini_policy_path.display());
 }
 fn download_network_if_not_exists(network_name: &str, dest_path: &Path, file_extension: &str) {
     if dest_path.exists() {

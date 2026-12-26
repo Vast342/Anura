@@ -26,7 +26,7 @@ use crate::{
     board::Board,
     mcts::{search::Engine, time::Limiters},
     movegen::lookups::BENCH_FENS,
-    nets::policy::PolicyAccumulator,
+    nets::{mini_policy::MiniPolicyAccumulator, policy::PolicyAccumulator},
     perft::{perft, run_perft_suite},
     tunable::Tunables,
     types::{moves::Move, MoveList},
@@ -53,6 +53,7 @@ pub enum CommandTypes {
     Bench,
     GetFen,
     Policy,
+    MiniPolicy,
     Tunables,
     Empty,
     Invalid,
@@ -140,6 +141,7 @@ impl Manager {
             "tunables" => CommandTypes::Tunables,
             "bench" => CommandTypes::Bench,
             "policy" => CommandTypes::Policy,
+            "minipolicy" | "mini_policy" => CommandTypes::MiniPolicy,
             _ => CommandTypes::Invalid,
         }
     }
@@ -173,6 +175,7 @@ impl Manager {
             CommandTypes::Policy => self.output_policy(command_text),
             CommandTypes::Tunables => self.tunables.list(),
             CommandTypes::Quit => return false,
+            CommandTypes::MiniPolicy => self.output_mini_policy(command_text),
             _ => panic!("invalid command type"),
         }
         true
@@ -249,6 +252,42 @@ impl Manager {
             tuples.push((
                 moves[i],
                 self.board.get_policy(moves[i], &mut policy_acc).exp(),
+            ));
+            policy_sum += tuples[i].1;
+        }
+        // normalize
+        for tuple in tuples.iter_mut().take(moves.len()) {
+            tuple.1 /= policy_sum;
+        }
+        // sort
+        tuples.sort_by(|a, b| b.1.partial_cmp(&a.1).expect("bruh what"));
+        // print
+        for tuple in tuples.iter().take(output_count) {
+            println!("{}: {}", tuple.0, tuple.1);
+        }
+    }
+
+    pub fn output_mini_policy(&mut self, command_text: &str) {
+        let mut moves = MoveList::new();
+        self.board.get_moves(&mut moves);
+        let command_split: Vec<&str> = command_text.split_ascii_whitespace().collect();
+        let output_count = if command_split.len() != 1 {
+            command_split[1]
+                .parse::<usize>()
+                .expect("invalid number of moves to write")
+        } else {
+            moves.len()
+        };
+
+        // get policy values
+        let mut policy_acc = MiniPolicyAccumulator::default();
+        self.board.mini_policy_load(&mut policy_acc);
+        let mut tuples = vec![];
+        let mut policy_sum: f32 = 0.0;
+        for i in 0..moves.len() {
+            tuples.push((
+                moves[i],
+                self.board.get_mini_policy(moves[i], &mut policy_acc).exp(),
             ));
             policy_sum += tuples[i].1;
         }
