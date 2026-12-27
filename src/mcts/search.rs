@@ -118,21 +118,29 @@ impl Engine {
         best_child
     }
 
-    fn expand(&mut self, node_idx: usize, root: bool, tunables: &Tunables) -> Option<()> {
+    fn expand(
+        &mut self,
+        node_idx: usize,
+        root: bool,
+        tunables: &Tunables,
+        visits: u64,
+    ) -> Option<()> {
         let next = self.tree.next() as u32;
         let half_size = self.tree.half_size;
-        let node = &mut self.tree[node_idx];
+        let use_main_policy = visits > tunables.parent_visits_before_skipped() as u64 || root;
 
         let mut moves = MoveList::new();
         self.board.get_moves(&mut moves);
 
         // checkmate or stalemate
         if moves.is_empty() {
-            node.state.set_result(if self.board.in_check() {
-                GameResult::Loss
-            } else {
-                GameResult::Draw
-            });
+            self.tree[node_idx]
+                .state
+                .set_result(if self.board.in_check() {
+                    GameResult::Loss
+                } else {
+                    GameResult::Draw
+                });
             return Some(());
         }
 
@@ -140,29 +148,17 @@ impl Engine {
             return None;
         }
 
-        // get initial policy values
-        // todo: mini net separate temperature tunables
-        self.board.mini_policy_load(&mut self.mini_policy);
-        let mut policy: Vec<f32> = vec![0.0; moves.len()];
-        let mut policy_sum: f32 = 0.0;
-        let mut sum_of_squares: f32 = 0.0;
-        for i in 0..moves.len() {
-            let unscaled = self.board.get_mini_policy(moves[i], &mut self.mini_policy);
-            policy[i] = (unscaled
-                / (tunables.default_pst() + tunables.root_pst_bonus() * root as i32 as f32))
-                .exp();
-            policy_sum += policy[i];
-        }
-        // normalize
-        for item in policy.iter_mut().take(moves.len()) {
-            *item /= policy_sum;
-            sum_of_squares += *item * *item;
-        }
+        let (policy, sum_of_squares) = if use_main_policy {
+            self.get_logits_normalized::<false>(&moves, root, tunables)
+        } else {
+            self.get_logits_normalized::<true>(&moves, root, tunables)
+        };
 
+        let node = &mut self.tree[node_idx];
         node.first_child = next;
         node.child_count = moves.len() as u8;
         node.gini_impurity = (1.0 - sum_of_squares).clamp(0.0, 1.0);
-        node.state.set_flag(false);
+        node.state.set_flag(use_main_policy);
 
         for i in 0..moves.len() {
             let node2 = Node::new(moves[i], policy[i]);
@@ -178,31 +174,53 @@ impl Engine {
             .map(|child_idx| self.tree[child_idx].mov)
             .collect();
 
-        // get full policy values
-        self.board.policy_load(&mut self.policy);
-        let mut policy: Vec<f32> = vec![0.0; moves.len()];
-        let mut policy_sum: f32 = 0.0;
-        let mut sum_of_squares: f32 = 0.0;
-        for i in 0..moves.len() {
-            let unscaled = self.board.get_policy(moves[i], &mut self.policy);
-            policy[i] = (unscaled
-                / (tunables.default_pst() + tunables.root_pst_bonus() * root as i32 as f32))
-                .exp();
-            policy_sum += policy[i];
-        }
-        // normalize
-        for item in policy.iter_mut() {
-            *item /= policy_sum;
-            sum_of_squares += *item * *item;
-        }
+        let (policy, sum_of_squares) = self.get_logits_normalized::<false>(&moves, root, tunables);
 
-        // write the new priors back (same order as `moves`)
         let node = self.tree[node_idx];
         for (child_idx, p) in node.children_range().zip(policy) {
             self.tree[child_idx].policy = p;
         }
 
         self.tree[node_idx].gini_impurity = (1.0 - sum_of_squares).clamp(0.0, 1.0);
+    }
+
+    // returns (logits, sum_of_squares)
+    // todo: mini net separate temperature tunables
+    fn get_logits_normalized<const MINI: bool>(
+        &mut self,
+        moves: &MoveList,
+        root: bool,
+        tunables: &Tunables,
+    ) -> (Vec<f32>, f32) {
+        // load state into first net layer
+        if MINI {
+            self.board.mini_policy_load(&mut self.mini_policy);
+        } else {
+            self.board.policy_load(&mut self.policy);
+        }
+        let mut policy: Vec<f32> = vec![0.0; moves.len()];
+        let mut policy_sum: f32 = 0.0;
+
+        // get initial policy values (logits?)
+        for i in 0..moves.len() {
+            let unscaled = if MINI {
+                self.board.get_mini_policy(moves[i], &mut self.mini_policy)
+            } else {
+                self.board.get_policy(moves[i], &mut self.policy)
+            };
+            policy[i] = (unscaled
+                / (tunables.default_pst() + tunables.root_pst_bonus() * root as i32 as f32))
+                .exp();
+            policy_sum += policy[i];
+        }
+
+        // normalize
+        let mut sum_of_squares: f32 = 0.0;
+        for item in policy.iter_mut() {
+            *item /= policy_sum;
+            sum_of_squares += *item * *item;
+        }
+        (policy, sum_of_squares)
     }
 
     // not an actual simulation, but for nomenclature consistent with normal mcts, i decided to call it that.
@@ -213,7 +231,13 @@ impl Engine {
         })
     }
 
-    fn mcts(&mut self, current_node: usize, root: bool, tunables: &Tunables) -> Option<f32> {
+    fn mcts(
+        &mut self,
+        current_node: usize,
+        root: bool,
+        tunables: &Tunables,
+        parent_visits: u64,
+    ) -> Option<f32> {
         if (root || self.tree[current_node].visits > tunables.visits_before_relabel() as u32)
             && self.tree[current_node].child_count != 0
             && !self.tree[current_node].state.is_relabeled()
@@ -229,7 +253,7 @@ impl Engine {
             self.simulate(current_node)
         } else {
             if node.child_count == 0 {
-                self.expand(current_node, root, tunables)?;
+                self.expand(current_node, root, tunables, parent_visits)?;
             }
             if self.tree[current_node].state.result().is_terminal() {
                 self.simulate(current_node)
@@ -238,7 +262,9 @@ impl Engine {
                 let next_index = self.select(current_node, tunables, root);
                 self.board.make_move(self.tree[next_index].mov);
                 self.depth += 1;
-                self.mcts(next_index, false, tunables)?
+                let visits = self.tree[current_node].visits as u64;
+
+                self.mcts(next_index, false, tunables, visits)?
             }
         };
 
@@ -389,7 +415,7 @@ impl Engine {
             self.board.ply = root_ply;
             self.depth = 1;
 
-            let result = self.mcts(self.tree.root_node(), true, tunables);
+            let result = self.mcts(self.tree.root_node(), true, tunables, 0);
 
             self.nodes += 1;
             total_depth += self.depth as usize;
@@ -508,7 +534,7 @@ impl Engine {
             self.board.ply = root_ply;
             self.depth = 1;
 
-            let result = self.mcts(self.tree.root_node(), true, tunables);
+            let result = self.mcts(self.tree.root_node(), true, tunables, 0);
 
             self.nodes += 1;
             total_depth += self.depth as usize;
@@ -570,7 +596,7 @@ impl Engine {
     ) {
         if final_info && options.more_info {
             let mut results = Vec::new();
-            for node_idx in self.tree[0].children_range() {
+            for node_idx in self.tree[root_node].children_range() {
                 let this_node = self.tree[node_idx];
                 let score = this_node.average_score();
                 let pv = self.get_pv(node_idx).0;
