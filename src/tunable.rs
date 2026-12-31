@@ -98,8 +98,8 @@ make_tunables! {
     root_pst_bonus = 4.401, 0.1, 5.0, 0.25, 0.002;
     time_divisor = 23.000, 1.0, 50.0, 2.25, 0.002;
     inc_divisor = 1.200, 1.0, 5.0, 0.225, 0.002;
-    cpuct_visits_scale = 39.127, 1.0, 512.0, 3.2, 0.002;
-    visits_before_relabel = 32.0, 1.0, 1024.0, 6.4, 0.002;
+    visits_before_relabel = 21.606, 1.0, 1024.0, 6.4, 0.002;
+    parent_visits_before_skipped = 131.763, 1.0, 1024.0, 6.4, 0.002;
 }
 
 #[cfg(not(feature = "datagen"))]
@@ -114,6 +114,6 @@ make_tunables! {
     time_divisor = 23.000, 1.0, 50.0, 2.25, 0.002;
     inc_divisor = 1.200, 1.0, 5.0, 0.225, 0.002;
     cpuct_visits_scale = 39.127, 1.0, 512.0, 3.2, 0.002;
-    visits_before_relabel = 32.0, 1.0, 1024.0, 6.4, 0.002;
-    parent_visits_before_skipped = 128.0, 1.0, 1024.0, 6.4, 0.002;
+    visits_before_relabel = 21.606, 1.0, 1024.0, 6.4, 0.002;
+    parent_visits_before_skipped = 131.763, 1.0, 1024.0, 6.4, 0.002;
 }
